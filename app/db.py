@@ -62,6 +62,38 @@ CREATE INDEX IF NOT EXISTS idx_segments_open
     ON window_segments(start_utc, end_utc);
 CREATE INDEX IF NOT EXISTS idx_dispatches_lookup
     ON dispatches(site_id, local_date);
+
+-- Key/value operational metadata.  ``go_live_at`` is the tracking cutoff:
+-- only dispatches dispatched at/after this instant produce timeout/recovery
+-- records ("只跟踪上线后的新派发").
+CREATE TABLE IF NOT EXISTS system_meta (
+    key         TEXT PRIMARY KEY,
+    value       TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+);
+
+-- One row per (dispatch, record type).  The UNIQUE constraint is the hard
+-- idempotency guarantee for re-reports and concurrent reconciliation across
+-- processes sharing this SQLite file.  ``id`` is also the monotonic cursor
+-- sequence for the records feed.
+--   timeout  : occurred_at_utc = deadline (dispatched + timeout window)
+--   recovery : occurred_at_utc = first server registration of completion
+CREATE TABLE IF NOT EXISTS backup_records (
+    id                INTEGER PRIMARY KEY AUTOINCREMENT,
+    dispatch_id       INTEGER NOT NULL REFERENCES dispatches(id) ON DELETE CASCADE,
+    site_id           INTEGER NOT NULL REFERENCES sites(id),
+    site_code         TEXT NOT NULL,
+    dispatch_no       TEXT NOT NULL,
+    record_type       TEXT NOT NULL CHECK (record_type IN ('timeout', 'recovery')),
+    occurred_at_utc   TEXT NOT NULL,
+    registered_at_utc TEXT NOT NULL,
+    UNIQUE (dispatch_id, record_type)
+);
+
+CREATE INDEX IF NOT EXISTS idx_backup_records_dispatch
+    ON backup_records(dispatch_id, record_type);
+CREATE INDEX IF NOT EXISTS idx_backup_records_type_occurred
+    ON backup_records(record_type, occurred_at_utc);
 """
 
 

@@ -1,12 +1,22 @@
 services:
   dispatch-api:
     build: .
-    image: backup-dispatch-api:1.0.0
+    image: backup-dispatch-api:1.1.0
     container_name: backup-dispatch-api
     ports:
       - "8000:8000"
     environment:
       BACKUP_DB_PATH: /data/backups.db
+      # Timeout threshold in minutes (the requirement fixes 30).
+      BACKUP_TIMEOUT_MINUTES: "30"
+      # Bounded back-fill batch size for the background sweeper / reconcile.
+      BACKUP_RECONCILE_BATCH: "200"
+      # Background drain interval; 0 disables the sweeper (lazy reconcile on
+      # GET /records and completion still guarantees correctness).
+      BACKUP_SWEEP_INTERVAL_SECONDS: "10"
+      # Tracking cutoff: only dispatches at/after this instant are tracked.
+      # Unset -> the first boot of this version stamps the real go-live.
+      # BACKUP_GO_LIVE_AT: "2026-12-02T00:00:00Z"
     volumes:
       - backup-data:/data
     restart: unless-stopped
@@ -15,6 +25,29 @@ services:
       interval: 10s
       timeout: 3s
       retries: 5
+
+  # Optional second process sharing the SAME SQLite volume.  Start with:
+  #   docker compose --profile multi-process up --build
+  # It is not started by plain `docker compose up`; it exists to exercise the
+  # cross-process concurrency guarantee (UNIQUE(dispatch_id, record_type) +
+  # BEGIN IMMEDIATE + busy_timeout).  The pytest cross-process test covers
+  # the same guarantee without Docker.
+  dispatch-api-replica:
+    profiles: ["multi-process"]
+    image: backup-dispatch-api:1.1.0
+    container_name: backup-dispatch-api-replica
+    ports:
+      - "8001:8000"
+    environment:
+      BACKUP_DB_PATH: /data/backups.db
+      BACKUP_TIMEOUT_MINUTES: "30"
+      BACKUP_RECONCILE_BATCH: "200"
+      BACKUP_SWEEP_INTERVAL_SECONDS: "10"
+    volumes:
+      - backup-data:/data
+    restart: unless-stopped
+    depends_on:
+      - dispatch-api
 
 volumes:
   backup-data:

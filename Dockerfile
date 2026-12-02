@@ -16,7 +16,9 @@ VOLUME ["/data"]
 
 EXPOSE 8000
 
-# uvicorn reload disabled: a single worker keeps SQLite write traffic simple;
-# correctness across processes is still guaranteed by BEGIN IMMEDIATE + the
-# UNIQUE(site_id, local_date) index.
+# One uvicorn worker keeps in-process write traffic simple.  Correctness under
+# multiple processes (e.g. the optional compose replica or external backup
+# workers sharing the SQLite file) is guaranteed by WAL + busy_timeout,
+# BEGIN IMMEDIATE write transactions and the UNIQUE(site_id, local_date) and
+# UNIQUE(dispatch_id, record_type) indexes.
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
